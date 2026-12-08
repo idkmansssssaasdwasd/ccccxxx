@@ -67,7 +67,7 @@ public final class CustomDiscCommand implements CommandExecutor, TabCompleter {
         plugin.audio().ensureOgg(info, AudioMode.MONO)
                 .thenRunAsync(() -> {
                     try {
-                        plugin.packs().ensureContains(AudioMode.MONO.fileName(info.trackId()));
+                        plugin.packs().ensureTrackPack(AudioMode.MONO.fileName(info.trackId()));
                     } catch (IOException e) {
                         throw new java.util.concurrent.CompletionException(e);
                     }

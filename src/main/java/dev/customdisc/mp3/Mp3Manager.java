@@ -121,7 +121,7 @@ public final class Mp3Manager {
             sessions.remove(id);
             return;
         }
-        if (!plugin.packs().hasCurrentPack(player)) plugin.messages().send(player, "mp3.pack-missing");
+        if (!plugin.packs().hasLoaded(player, prepared.packFile())) plugin.messages().send(player, "mp3.pack-missing");
         session.loading = false;
         session.soundKey = prepared.soundKey();
         session.title = prepared.info().title();

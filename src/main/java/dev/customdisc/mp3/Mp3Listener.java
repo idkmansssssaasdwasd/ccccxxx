@@ -65,7 +65,10 @@ public final class Mp3Listener implements Listener {
         if (e.getView().getTopInventory().getHolder() instanceof Mp3Gui) {
             e.setCancelled(true);
             if (e.getClickedInventory() != e.getView().getTopInventory()) return;
-            if (e.getWhoClicked() instanceof Player p) button(p, e.getRawSlot());
+            if (e.getWhoClicked() instanceof Player p) {
+                final int slot = e.getRawSlot();
+                Bukkit.getScheduler().runTask(plugin, () -> button(p, slot));
+            }
         } else if (e.getWhoClicked() instanceof Player p) {
             plugin.mp3().checkSoon(p);
         }

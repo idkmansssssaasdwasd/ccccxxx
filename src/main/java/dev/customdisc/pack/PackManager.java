@@ -35,32 +35,32 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Comparator;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
-import java.util.stream.Stream;
 import java.util.zip.Deflater;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 /**
- * Builds the dynamic resource pack (static models/textures + generated sounds.json + cached .ogg files),
- * hosts it over HTTP, pushes it to players and tracks who has loaded it.
+ * Resource packs, split to keep downloads small:
+ *  - one static BASE pack (textures/models/lang) that never changes between songs, and
+ *  - one tiny pack PER SONG (just that song's .ogg + a one-line sounds.json).
+ * A new song therefore only downloads that one small pack; everything the client already has stays cached.
+ * Song packs are only sent to players who actually need to hear that song.
  */
 public final class PackManager implements Listener {
-    public static final UUID PACK_ID = UUID.nameUUIDFromBytes("customdisc:dynamic-pack".getBytes(StandardCharsets.UTF_8));
+    public static final UUID BASE_ID = UUID.nameUUIDFromBytes("customdisc:base-pack".getBytes(StandardCharsets.UTF_8));
     private static final LocalDateTime FIXED_TIME = LocalDateTime.of(2020, 1, 1, 0, 0);
     private static final Pattern PACK_FILE = Pattern.compile("[0-9a-f]{40}\\.zip");
+    private static final String MCMETA = "{\"pack\":{\"pack_format\":42,\"description\":\"CustomDisc\"}}";
     private static final Gson GSON = new Gson();
 
-    public record PackInfo(String sha1Hex, byte[] sha1, long size, Set<String> files) {}
+    public record PackFile(UUID id, String sha1Hex, byte[] sha1, long size) {}
 
     private static final class PlayerPack {
         volatile String sentHash;
@@ -68,18 +68,22 @@ public final class PackManager implements Listener {
         volatile String failedHash;
     }
 
+    private record Wait(UUID player, PackFile pack) {}
+
     private final CustomDiscPlugin plugin;
     private final AudioService audio;
     private final Path packDir;
-    private final Map<UUID, PlayerPack> players = new ConcurrentHashMap<>();
-    private volatile PackInfo current;
+    private final Map<String, PackFile> trackPacks = new ConcurrentHashMap<>();
+    private final Map<UUID, PackFile> byId = new ConcurrentHashMap<>();
+    private final Map<UUID, Map<UUID, PlayerPack>> players = new ConcurrentHashMap<>();
+    private volatile PackFile base;
     private volatile String baseUrl;
     private HttpServer http;
 
     public PackManager(CustomDiscPlugin plugin, AudioService audio) {
         this.plugin = plugin;
         this.audio = audio;
-        this.packDir = plugin.getDataFolder().toPath().resolve("pack");
+        this.packDir = plugin.getDataFolder().toPath().toAbsolutePath().normalize().resolve("pack");
         try {
             Files.createDirectories(packDir);
         } catch (IOException e) {
@@ -94,10 +98,10 @@ public final class PackManager implements Listener {
         startHttp();
         Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
             try {
-                rebuild();
-                plugin.getLogger().info("Resource pack ready: " + current.sha1Hex() + " (" + current.files().size() + " audio files)");
+                buildBase();
+                plugin.getLogger().info("Base resource pack ready: " + base.sha1Hex());
             } catch (IOException e) {
-                plugin.getLogger().severe("Could not build resource pack: " + e.getMessage());
+                plugin.getLogger().severe("Could not build base resource pack: " + e.getMessage());
             }
         });
     }
@@ -129,11 +133,10 @@ public final class PackManager implements Listener {
                 HttpClient c = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
                 HttpResponse<String> r = c.send(HttpRequest.newBuilder(URI.create("https://api.ipify.org"))
                         .timeout(Duration.ofSeconds(10)).build(), HttpResponse.BodyHandlers.ofString());
-                String detected = r.body().trim();
-                baseUrl = "http://" + detected + ":" + port + "/";
+                baseUrl = "http://" + r.body().trim() + ":" + port + "/";
                 plugin.getLogger().info("Detected public pack URL: " + baseUrl + " (set pack.host to override)");
             } catch (Exception e) {
-                plugin.getLogger().warning("Could not detect public IP. Set pack.host in config.yml, otherwise players cannot download the pack.");
+                plugin.getLogger().warning("Could not detect public IP. Set pack.host in config.yml, otherwise players cannot download packs.");
             }
         });
     }
@@ -145,7 +148,7 @@ public final class PackManager implements Listener {
         try {
             http = HttpServer.create(new InetSocketAddress(cfg.getString("pack.bind-address", "0.0.0.0"), port), 0);
             http.createContext("/", this::serve);
-            http.setExecutor(Executors.newFixedThreadPool(4, r -> {
+            http.setExecutor(Executors.newFixedThreadPool(2, r -> {
                 Thread t = new Thread(r, "CustomDisc-PackHTTP");
                 t.setDaemon(true);
                 return t;
@@ -154,7 +157,7 @@ public final class PackManager implements Listener {
             plugin.getLogger().info("Resource pack HTTP server listening on port " + port);
         } catch (IOException e) {
             plugin.getLogger().severe("Could not start pack HTTP server on port " + port + ": " + e.getMessage()
-                    + " - change pack.port or host the files in plugins/CustomDisc/pack yourself (pack.public-url).");
+                    + " - change pack.port or host plugins/CustomDisc/pack yourself (pack.public-url).");
         }
     }
 
@@ -185,8 +188,6 @@ public final class PackManager implements Listener {
 
     // ------------------------------------------------------------------ building
 
-    private record Ogg(Path path, String name, long mtime, long size) {}
-
     private static List<String> baseFiles() {
         List<String> l = new ArrayList<>();
         l.add("pack.mcmeta");
@@ -201,33 +202,9 @@ public final class PackManager implements Listener {
         return l;
     }
 
-    /** Makes sure the given cached .ogg file is part of the current pack (rebuilds if needed). Blocking. */
-    public void ensureContains(String oggFileName) throws IOException {
-        PackInfo cur = current;
-        if (cur == null || !cur.files().contains(oggFileName)) rebuild();
-    }
-
-    public synchronized PackInfo rebuild() throws IOException {
-        List<Ogg> all = new ArrayList<>();
-        try (Stream<Path> s = Files.list(audio.oggDir())) {
-            for (Path p : s.toList()) {
-                String n = p.getFileName().toString();
-                if (n.endsWith(".ogg")) all.add(new Ogg(p, n, Files.getLastModifiedTime(p).toMillis(), Files.size(p)));
-            }
-        }
-        all.sort(Comparator.comparingLong(Ogg::mtime).reversed());
-        long budget = plugin.getConfig().getLong("pack.max-size-mb", 250) * 1024L * 1024L;
-        long used = 0;
-        List<Ogg> chosen = new ArrayList<>();
-        for (Ogg o : all) {
-            if (used + o.size() > budget && !chosen.isEmpty()) continue;
-            chosen.add(o);
-            used += o.size();
-        }
-        chosen.sort(Comparator.comparing(Ogg::name));
-
-        Path tmp = packDir.resolve("building.zip.tmp");
-        try (ZipOutputStream zos = new ZipOutputStream(new BufferedOutputStream(Files.newOutputStream(tmp), 1 << 16))) {
+    private synchronized void buildBase() throws IOException {
+        Path tmp = packDir.resolve("base.zip.tmp");
+        try (ZipOutputStream zos = new ZipOutputStream(new BufferedOutputStream(Files.newOutputStream(tmp)))) {
             zos.setLevel(Deflater.BEST_COMPRESSION);
             for (String path : baseFiles()) {
                 byte[] data;
@@ -240,26 +217,53 @@ public final class PackManager implements Listener {
                 }
                 putEntry(zos, path, data);
             }
-            putEntry(zos, "assets/customdisc/sounds.json", soundsJson(chosen).getBytes(StandardCharsets.UTF_8));
-            zos.setLevel(Deflater.NO_COMPRESSION);
-            for (Ogg o : chosen) {
-                ZipEntry e = new ZipEntry("assets/customdisc/sounds/tracks/" + o.name());
-                e.setTimeLocal(FIXED_TIME);
-                zos.putNextEntry(e);
-                Files.copy(o.path(), zos);
-                zos.closeEntry();
-            }
         }
+        base = finish(tmp, BASE_ID);
+    }
+
+    /** Makes sure the small per-song pack for this cached .ogg exists. Blocking; call off the main thread. */
+    public synchronized void ensureTrackPack(String oggFileName) throws IOException {
+        PackFile existing = trackPacks.get(oggFileName);
+        if (existing != null && Files.isRegularFile(packDir.resolve(existing.sha1Hex() + ".zip"))) return;
+        Path ogg = audio.oggDir().resolve(oggFileName);
+        String name = oggFileName.substring(0, oggFileName.length() - 4);
+        String event = name.endsWith("_mono") ? "disc." + name.substring(0, name.length() - 5) : "track." + name;
+
+        JsonObject sound = new JsonObject();
+        sound.addProperty("name", "customdisc:tracks/" + name);
+        sound.addProperty("stream", true);
+        JsonArray arr = new JsonArray();
+        arr.add(sound);
+        JsonObject ev = new JsonObject();
+        ev.add("sounds", arr);
+        ev.addProperty("subtitle", "subtitles.customdisc.music");
+        JsonObject root = new JsonObject();
+        root.add(event, ev);
+
+        Path tmp = packDir.resolve("track.zip.tmp");
+        try (ZipOutputStream zos = new ZipOutputStream(new BufferedOutputStream(Files.newOutputStream(tmp), 1 << 16))) {
+            zos.setLevel(Deflater.BEST_COMPRESSION);
+            putEntry(zos, "pack.mcmeta", MCMETA.getBytes(StandardCharsets.UTF_8));
+            putEntry(zos, "assets/customdisc/sounds.json", GSON.toJson(root).getBytes(StandardCharsets.UTF_8));
+            zos.setLevel(Deflater.NO_COMPRESSION);
+            ZipEntry e = new ZipEntry("assets/customdisc/sounds/tracks/" + oggFileName);
+            e.setTimeLocal(FIXED_TIME);
+            zos.putNextEntry(e);
+            Files.copy(ogg, zos);
+            zos.closeEntry();
+        }
+        UUID id = UUID.nameUUIDFromBytes(("customdisc:track:" + oggFileName).getBytes(StandardCharsets.UTF_8));
+        trackPacks.put(oggFileName, finish(tmp, id));
+    }
+
+    private PackFile finish(Path tmp, UUID id) throws IOException {
         byte[] sha1 = Hashes.sha1(tmp);
         String hex = Hashes.hex(sha1);
         Path target = packDir.resolve(hex + ".zip");
         Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
-        Set<String> names = new HashSet<>();
-        for (Ogg o : chosen) names.add(o.name());
-        PackInfo info = new PackInfo(hex, sha1, Files.size(target), names);
-        current = info;
-        prune(hex);
-        return info;
+        PackFile pf = new PackFile(id, hex, sha1, Files.size(target));
+        byId.put(id, pf);
+        return pf;
     }
 
     private static void putEntry(ZipOutputStream zos, String name, byte[] data) throws IOException {
@@ -270,84 +274,62 @@ public final class PackManager implements Listener {
         zos.closeEntry();
     }
 
-    private static String soundsJson(List<Ogg> files) {
-        JsonObject root = new JsonObject();
-        for (Ogg o : files) {
-            String base = o.name().substring(0, o.name().length() - 4);
-            String event = base.endsWith("_mono") ? "disc." + base.substring(0, base.length() - 5) : "track." + base;
-            JsonObject sound = new JsonObject();
-            sound.addProperty("name", "customdisc:tracks/" + base);
-            sound.addProperty("stream", true);
-            JsonArray arr = new JsonArray();
-            arr.add(sound);
-            JsonObject ev = new JsonObject();
-            ev.add("sounds", arr);
-            ev.addProperty("subtitle", "subtitles.customdisc.music");
-            root.add(event, ev);
-        }
-        return GSON.toJson(root);
-    }
-
-    private void prune(String keepHex) {
-        try (Stream<Path> s = Files.list(packDir)) {
-            List<Path> zips = s.filter(p -> PACK_FILE.matcher(p.getFileName().toString()).matches()
-                    && !p.getFileName().toString().startsWith(keepHex)).sorted(Comparator.comparingLong((Path p) -> {
-                try {
-                    return Files.getLastModifiedTime(p).toMillis();
-                } catch (IOException e) {
-                    return 0L;
-                }
-            }).reversed()).toList();
-            for (int i = 2; i < zips.size(); i++) Files.deleteIfExists(zips.get(i));
-        } catch (IOException ignored) {
-        }
-    }
-
     // ------------------------------------------------------------------ distribution
 
     public String status() {
-        PackInfo c = current;
-        return c == null ? "not built yet" : "sha1=" + c.sha1Hex() + ", " + (c.size() / 1024) + " KB, " + c.files().size()
-                + " audio files, url=" + (baseUrl == null ? "(unknown - set pack.host)" : baseUrl + c.sha1Hex() + ".zip");
+        PackFile b = base;
+        return (b == null ? "base pack not built yet" : "base " + b.sha1Hex() + " (" + b.size() / 1024 + " KB)")
+                + ", " + trackPacks.size() + " song packs, url="
+                + (baseUrl == null ? "(unknown - set pack.host)" : baseUrl + (b == null ? "" : b.sha1Hex() + ".zip"));
     }
 
-    public boolean hasCurrentPack(Player p) {
-        PackInfo c = current;
-        PlayerPack st = players.get(p.getUniqueId());
-        return c != null && st != null && c.sha1Hex().equals(st.loadedHash);
+    private PlayerPack state(Player p, UUID packId) {
+        return players.computeIfAbsent(p.getUniqueId(), k -> new ConcurrentHashMap<>())
+                .computeIfAbsent(packId, k -> new PlayerPack());
     }
 
-    private PlayerPack state(Player p) {
-        return players.computeIfAbsent(p.getUniqueId(), k -> new PlayerPack());
+    /** True if this player has the song pack for the given cached .ogg loaded. */
+    public boolean hasLoaded(Player p, String oggFileName) {
+        PackFile pf = trackPacks.get(oggFileName);
+        if (pf == null) return false;
+        Map<UUID, PlayerPack> m = players.get(p.getUniqueId());
+        PlayerPack st = m == null ? null : m.get(pf.id());
+        return st != null && pf.sha1Hex().equals(st.loadedHash);
     }
 
-    private void send(Player p, PackInfo info) {
+    private void send(Player p, PackFile pf) {
         if (baseUrl == null) return;
-        PlayerPack st = state(p);
-        st.sentHash = info.sha1Hex();
+        PlayerPack st = state(p, pf.id());
+        st.sentHash = pf.sha1Hex();
         st.failedHash = null;
-        p.setResourcePack(PACK_ID, baseUrl + info.sha1Hex() + ".zip", info.sha1(),
-                plugin.messages().get("pack.prompt"), plugin.getConfig().getBoolean("pack.required", false));
+        boolean isBase = pf.id().equals(BASE_ID);
+        p.setResourcePack(pf.id(), baseUrl + pf.sha1Hex() + ".zip", pf.sha1(),
+                isBase ? plugin.messages().get("pack.prompt") : null,
+                isBase && plugin.getConfig().getBoolean("pack.required", false));
     }
 
     /**
-     * Pushes the current pack to every given player that does not have it yet and completes when they have
-     * loaded it (or failed/declined/timed out). Must be called on the main thread.
+     * Sends the base pack and the song pack to every given player that lacks them, and completes when they have
+     * loaded (or failed/declined/timed out). Main thread only.
      */
-    public CompletableFuture<Void> ensurePlayers(Collection<? extends Player> targets) {
+    public CompletableFuture<Void> ensurePlayers(Collection<? extends Player> targets, String oggFileName) {
         CompletableFuture<Void> result = new CompletableFuture<>();
-        PackInfo cur = current;
-        if (cur == null || baseUrl == null) {
+        List<PackFile> needed = new ArrayList<>();
+        if (base != null) needed.add(base);
+        PackFile tp = oggFileName == null ? null : trackPacks.get(oggFileName);
+        if (tp != null) needed.add(tp);
+        if (baseUrl == null || needed.isEmpty()) {
             result.complete(null);
             return result;
         }
-        String hash = cur.sha1Hex();
-        List<UUID> waiting = new ArrayList<>();
+        List<Wait> waiting = new ArrayList<>();
         for (Player p : targets) {
-            PlayerPack st = state(p);
-            if (hash.equals(st.loadedHash) || hash.equals(st.failedHash)) continue;
-            if (!hash.equals(st.sentHash)) send(p, cur);
-            waiting.add(p.getUniqueId());
+            for (PackFile pf : needed) {
+                PlayerPack st = state(p, pf.id());
+                if (pf.sha1Hex().equals(st.loadedHash) || pf.sha1Hex().equals(st.failedHash)) continue;
+                if (!pf.sha1Hex().equals(st.sentHash)) send(p, pf);
+                waiting.add(new Wait(p.getUniqueId(), pf));
+            }
         }
         if (waiting.isEmpty()) {
             result.complete(null);
@@ -358,11 +340,13 @@ public final class PackManager implements Listener {
             @Override
             public void run() {
                 boolean done = true;
-                for (UUID id : waiting) {
-                    Player p = Bukkit.getPlayer(id);
-                    PlayerPack st = players.get(id);
-                    if (p == null || st == null) continue;
-                    if (hash.equals(st.loadedHash) || hash.equals(st.failedHash)) continue;
+                for (Wait w : waiting) {
+                    if (Bukkit.getPlayer(w.player()) == null) continue;
+                    Map<UUID, PlayerPack> m = players.get(w.player());
+                    PlayerPack st = m == null ? null : m.get(w.pack().id());
+                    if (st == null) continue;
+                    String h = w.pack().sha1Hex();
+                    if (h.equals(st.loadedHash) || h.equals(st.failedHash)) continue;
                     done = false;
                     break;
                 }
@@ -383,8 +367,8 @@ public final class PackManager implements Listener {
         players.remove(p.getUniqueId());
         if (!plugin.getConfig().getBoolean("pack.send-on-join", true)) return;
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
-            PackInfo c = current;
-            if (p.isOnline() && c != null) send(p, c);
+            PackFile b = base;
+            if (p.isOnline() && b != null) send(p, b);
         }, 40L);
     }
 
@@ -395,8 +379,9 @@ public final class PackManager implements Listener {
 
     @EventHandler
     public void onStatus(PlayerResourcePackStatusEvent e) {
-        if (!PACK_ID.equals(e.getID())) return;
-        PlayerPack st = state(e.getPlayer());
+        UUID id = e.getID();
+        if (!byId.containsKey(id)) return;
+        PlayerPack st = state(e.getPlayer(), id);
         switch (e.getStatus()) {
             case SUCCESSFULLY_LOADED -> {
                 st.loadedHash = st.sentHash;
@@ -404,7 +389,7 @@ public final class PackManager implements Listener {
             }
             case DECLINED -> {
                 st.failedHash = st.sentHash;
-                plugin.messages().send(e.getPlayer(), "pack.declined");
+                if (BASE_ID.equals(id)) plugin.messages().send(e.getPlayer(), "pack.declined");
             }
             case FAILED_DOWNLOAD, FAILED_RELOAD, INVALID_URL, DISCARDED -> {
                 st.failedHash = st.sentHash;

@@ -13,7 +13,7 @@ import java.util.function.Supplier;
 
 /** Glue: URL -> metadata -> .ogg -> resource pack -> players ready to hear it. */
 public final class PlaybackService {
-    public record Prepared(TrackInfo info, String soundKey) {}
+    public record Prepared(TrackInfo info, String soundKey, String packFile) {}
 
     private final CustomDiscPlugin plugin;
     private final AudioService audio;
@@ -37,12 +37,13 @@ public final class PlaybackService {
                 .thenCompose(info -> {
                     progress.accept("progress.downloading");
                     return audio.ensureOgg(info, mode).thenApplyAsync(path -> {
+                        String file = path.getFileName().toString();
                         try {
-                            packs.ensureContains(path.getFileName().toString());
+                            packs.ensureTrackPack(file);
                         } catch (IOException e) {
                             throw new CompletionException(new AudioException("error.pack-failed", e.getMessage()));
                         }
-                        return new Prepared(info, mode.soundKey(info.trackId()));
+                        return new Prepared(info, mode.soundKey(info.trackId()), file);
                     }, audio.executor());
                 })
                 .thenCompose(prepared -> {
@@ -50,7 +51,7 @@ public final class PlaybackService {
                     plugin.runMain(() -> {
                         try {
                             progress.accept("progress.pack");
-                            packs.ensurePlayers(audience.get()).whenComplete((v, err) -> done.complete(prepared));
+                            packs.ensurePlayers(audience.get(), prepared.packFile()).whenComplete((v, err) -> done.complete(prepared));
                         } catch (Throwable ex) {
                             done.completeExceptionally(ex);
                         }

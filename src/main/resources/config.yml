@@ -18,16 +18,14 @@ pack:
   send-on-join: true
   # Kick players that decline the pack. Keep false unless you really need it.
   required: false
-  # Maximum total size of audio files inside the pack (oldest tracks are dropped first).
-  max-size-mb: 250
   # How long to wait for players to load a freshly pushed pack before playing anyway.
   wait-timeout-seconds: 45
 
 audio:
   max-duration-seconds: 900
   max-download-mb: 150
-  # Ogg Vorbis quality (0-10). 4 is roughly 128 kbps.
-  quality: 4
+  # Ogg Vorbis quality (0-10). 3 is roughly 100 kbps stereo (about half that for jukebox mono) - small downloads.
+  quality: 3
   # EBU R128 loudness normalisation (slower conversion, more even volume).
   normalize: false
   # Parallel download/convert workers.
@@ -39,7 +37,7 @@ audio:
   # false = only well-known music/video sites are accepted. true = any public http(s) host yt-dlp supports.
   allow-any-host: false
   # Delete downloaded source files older than this (converted .ogg files are kept).
-  source-retention-days: 7
+  source-retention-days: 1
   convert-timeout-seconds: 600
 
 tools:

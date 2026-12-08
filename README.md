@@ -8,7 +8,7 @@ Minecraft cannot stream audio from a URL. Every sound must be an Ogg Vorbis file
 client has loaded. So CustomDisc does this automatically:
 
 1. Resolves the title/duration with **yt-dlp**, downloads the audio, converts it to `.ogg` with **ffmpeg** (async, cached).
-2. Adds the `.ogg` to a **dynamically generated resource pack**, served by a built-in HTTP server.
+2. Wraps each song in its own tiny resource pack (plus one fixed base pack), served by a built-in HTTP server.
 3. Pushes the new pack to the players who need to hear it, waits until they have loaded it, then plays it.
 
 yt-dlp, ffmpeg and Deno (a JS runtime yt-dlp needs for YouTube) are **downloaded and updated automatically** into

@@ -221,7 +221,7 @@ public final class AudioService {
         FileConfiguration cfg = plugin.getConfig();
         Path tmp = out.resolveSibling(out.getFileName() + ".tmp");
         List<String> cmd = new ArrayList<>(List.of(tools.ffmpeg().toString(), "-y", "-nostdin", "-hide_banner",
-                "-loglevel", "error", "-i", src.toString(), "-vn", "-map", "0:a:0", "-map_metadata", "-1"));
+                "-loglevel", "error", "-i", src.toString(), "-vn", "-map", "0:a:0", "-map_metadata", "-1", "-threads", "1"));
         int max = cfg.getInt("audio.max-duration-seconds", 900);
         if (max > 0) {
             cmd.add("-t");
