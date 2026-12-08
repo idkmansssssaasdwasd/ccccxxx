@@ -51,7 +51,7 @@ public final class AudioService {
     public AudioService(CustomDiscPlugin plugin, ToolManager tools) {
         this.plugin = plugin;
         this.tools = tools;
-        Path cache = plugin.getDataFolder().toPath().resolve("cache");
+        Path cache = plugin.getDataFolder().toPath().toAbsolutePath().normalize().resolve("cache");
         this.metaDir = cache.resolve("meta");
         this.srcDir = cache.resolve("source");
         this.oggDir = cache.resolve("ogg");
@@ -270,7 +270,8 @@ public final class AudioService {
             String cookies = plugin.getConfig().getString("audio.cookies-file", "").trim();
             if (!cookies.isEmpty()) {
                 Path p = Path.of(cookies);
-                if (!p.isAbsolute()) p = plugin.getDataFolder().toPath().resolve(cookies);
+                if (!p.isAbsolute()) p = plugin.getDataFolder().toPath().toAbsolutePath().normalize().resolve(cookies);
+                p = p.toAbsolutePath();
                 cmd.add("--cookies");
                 cmd.add(p.toString());
             }

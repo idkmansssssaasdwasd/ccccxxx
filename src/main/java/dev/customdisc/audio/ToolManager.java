@@ -52,7 +52,7 @@ public final class ToolManager {
 
     public ToolManager(CustomDiscPlugin plugin) {
         this.plugin = plugin;
-        this.toolsDir = plugin.getDataFolder().toPath().resolve("tools");
+        this.toolsDir = plugin.getDataFolder().toPath().toAbsolutePath().normalize().resolve("tools");
         this.tmpDir = toolsDir.resolve("tmp");
         try {
             Files.createDirectories(tmpDir);
@@ -120,7 +120,7 @@ public final class ToolManager {
         FileConfiguration cfg = plugin.getConfig();
         String custom = cfg.getString("tools.ytdlp-path", "").trim();
         if (!custom.isEmpty()) {
-            Path p = Path.of(custom);
+            Path p = Path.of(custom).toAbsolutePath();
             if (!Files.isRegularFile(p)) throw new AudioException("error.tools-failed", "tools.ytdlp-path does not exist: " + custom);
             return p;
         }
@@ -166,7 +166,7 @@ public final class ToolManager {
         FileConfiguration cfg = plugin.getConfig();
         String custom = cfg.getString("tools.ffmpeg-path", "").trim();
         if (!custom.isEmpty()) {
-            Path p = Path.of(custom);
+            Path p = Path.of(custom).toAbsolutePath();
             if (!Files.isRegularFile(p)) throw new AudioException("error.tools-failed", "tools.ffmpeg-path does not exist: " + custom);
             return p;
         }
