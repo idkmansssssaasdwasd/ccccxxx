@@ -1,0 +1,61 @@
+# ---------------------------------------------------------------------------
+# CustomDisc configuration
+# ---------------------------------------------------------------------------
+
+pack:
+  # Run the built-in HTTP server that hosts the generated resource pack.
+  enabled: true
+  bind-address: "0.0.0.0"
+  # TCP port players' clients download the pack from. OPEN/FORWARD THIS PORT.
+  port: 8765
+  # Public IP or domain players use to reach this server's pack port.
+  # Leave empty to auto-detect the public IP (uses api.ipify.org once at startup).
+  host: ""
+  # Optional: full public base URL (ending in "/") if you host/proxy the pack yourself,
+  # e.g. "https://packs.example.com/customdisc/". Files are written to plugins/CustomDisc/pack/<sha1>.zip
+  public-url: ""
+  # Send the pack to players shortly after they join.
+  send-on-join: true
+  # Kick players that decline the pack. Keep false unless you really need it.
+  required: false
+  # Maximum total size of audio files inside the pack (oldest tracks are dropped first).
+  max-size-mb: 250
+  # How long to wait for players to load a freshly pushed pack before playing anyway.
+  wait-timeout-seconds: 45
+
+audio:
+  max-duration-seconds: 900
+  max-download-mb: 150
+  # Ogg Vorbis quality (0-10). 4 is roughly 128 kbps.
+  quality: 4
+  # EBU R128 loudness normalisation (slower conversion, more even volume).
+  normalize: false
+  # Parallel download/convert workers.
+  threads: 2
+  # Optional cookies.txt (Netscape format) for yt-dlp, relative to the plugin folder or absolute.
+  # Needed on some hosts when YouTube shows "Sign in to confirm you're not a bot".
+  cookies-file: ""
+  extra-ytdlp-args: []
+  # false = only well-known music/video sites are accepted. true = any public http(s) host yt-dlp supports.
+  allow-any-host: false
+  # Delete downloaded source files older than this (converted .ogg files are kept).
+  source-retention-days: 7
+  convert-timeout-seconds: 600
+
+tools:
+  # Leave empty to let the plugin download and manage yt-dlp / ffmpeg in plugins/CustomDisc/tools
+  ytdlp-path: ""
+  ffmpeg-path: ""
+  auto-download: true
+  # Re-download yt-dlp when the managed copy is older than this many days (0 = never).
+  update-ytdlp-days: 3
+  # Download Deno (JavaScript runtime that yt-dlp needs for current YouTube extraction).
+  install-deno: true
+
+jukebox:
+  volume: 4.0
+  # Players within this many blocks are included when the pack is pushed.
+  radius: 80
+
+mp3:
+  volume: 1.0
