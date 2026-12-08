@@ -212,14 +212,42 @@ public final class ToolManager {
         return isArm() ? "ffmpeg-master-latest-linuxarm64-gpl.tar.xz" : "ffmpeg-master-latest-linux64-gpl.tar.xz";
     }
 
+    private volatile String vorbisEncoder = "libvorbis";
+
+    /** "libvorbis" (preferred) or ffmpeg's built-in experimental "vorbis" encoder. */
+    public String vorbisEncoder() { return vorbisEncoder; }
+
     private boolean canEncodeVorbis(Path exe) throws InterruptedException {
         try {
             ProcessRunner.Result r = ProcessRunner.run(List.of(exe.toString(), "-hide_banner", "-encoders"), toolsDir,
                     environment(), Duration.ofSeconds(30));
-            return r.exitCode() == 0 && r.stdout().contains("libvorbis");
+            if (r.exitCode() != 0) {
+                plugin.getLogger().warning("ffmpeg at " + exe + " exited with code " + r.exitCode() + ": "
+                        + abbreviate(r.stderr().isBlank() ? r.stdout() : r.stderr()));
+                return false;
+            }
+            if (r.stdout().contains("libvorbis")) {
+                vorbisEncoder = "libvorbis";
+                return true;
+            }
+            if (r.stdout().matches("(?s).*\\bvorbis\\b.*")) {
+                plugin.getLogger().warning("ffmpeg at " + exe + " has no libvorbis; using the built-in (lower quality) vorbis encoder.");
+                vorbisEncoder = "vorbis";
+                return true;
+            }
+            plugin.getLogger().warning("ffmpeg at " + exe + " runs but has no Vorbis encoder.");
+            return false;
         } catch (IOException e) {
+            plugin.getLogger().warning("Could not run ffmpeg at " + exe + ": " + e.getMessage()
+                    + " (is the plugins folder mounted noexec, or is this a musl/Alpine system or the wrong CPU architecture?"
+                    + " Install ffmpeg via your package manager or set tools.ffmpeg-path.)");
             return false;
         }
+    }
+
+    private static String abbreviate(String s) {
+        String t = s.trim();
+        return t.length() > 300 ? t.substring(0, 300) + "..." : t;
     }
 
     // ------------------------------------------------------------------ Deno (JS runtime for YouTube)

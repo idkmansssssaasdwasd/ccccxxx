@@ -37,7 +37,7 @@ plugin's HTTP port, or a web server whose root is `plugins/CustomDisc/pack/`). F
   Right-click the jukebox again (empty hand) or break it to get the disc back and stop the music.
 * **MP3 Player** — craft:
   ```
-  I . I        I = Iron Ingot
+  I G I        I = Iron Ingot, G = Glass Pane (the screen)
   I J I        J = Jukebox
   I R I        R = Redstone
   ```

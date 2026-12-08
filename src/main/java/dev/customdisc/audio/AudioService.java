@@ -231,8 +231,13 @@ public final class AudioService {
             cmd.add("-af");
             cmd.add("loudnorm=I=-16:TP=-1.5:LRA=11");
         }
-        cmd.addAll(List.of("-ac", mode == AudioMode.MONO ? "1" : "2", "-ar", "44100", "-c:a", "libvorbis",
-                "-q:a", String.valueOf(cfg.getDouble("audio.quality", 4.0)), "-f", "ogg", tmp.toString()));
+        cmd.addAll(List.of("-ac", mode == AudioMode.MONO ? "1" : "2", "-ar", "44100"));
+        if (tools.vorbisEncoder().equals("libvorbis")) {
+            cmd.addAll(List.of("-c:a", "libvorbis", "-q:a", String.valueOf(cfg.getDouble("audio.quality", 4.0))));
+        } else {
+            cmd.addAll(List.of("-c:a", "vorbis", "-strict", "-2", "-b:a", "128k"));
+        }
+        cmd.addAll(List.of("-f", "ogg", tmp.toString()));
         try {
             ProcessRunner.Result r = ProcessRunner.run(cmd, tools.toolsDir(), tools.environment(),
                     Duration.ofSeconds(cfg.getInt("audio.convert-timeout-seconds", 600)));

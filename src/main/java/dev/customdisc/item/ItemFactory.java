@@ -50,8 +50,9 @@ public final class ItemFactory {
     public void registerRecipe() {
         Bukkit.removeRecipe(recipeKey);
         ShapedRecipe r = new ShapedRecipe(recipeKey, createMp3Player());
-        r.shape("I I", "IJI", "IRI");
+        r.shape("IGI", "IJI", "IRI");
         r.setIngredient('I', Material.IRON_INGOT);
+        r.setIngredient('G', Material.GLASS_PANE);
         r.setIngredient('J', Material.JUKEBOX);
         r.setIngredient('R', Material.REDSTONE);
         Bukkit.addRecipe(r);
