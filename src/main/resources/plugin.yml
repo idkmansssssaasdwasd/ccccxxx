@@ -1,22 +1,15 @@
-name: CustomDisc
-version: '${version}'
-main: dev.customdisc.CustomDiscPlugin
-api-version: '1.21'
-description: Custom music discs and a private MP3 player backed by YouTube/TikTok/SoundCloud links.
+name: customdisc
+version: ${version}
+main: me.customdisc.CustomDiscPlugin
+api-version: '26.3'
+description: Custom music discs and a private MP3 player from YouTube, TikTok, SoundCloud and other links.
 authors: [CustomDisc]
+softdepend: [voicechat]
 libraries:
+  - org.apache.commons:commons-compress:1.27.1
   - org.tukaani:xz:1.10
 commands:
   customdisc:
-    description: Create a custom music disc from a music link
-    usage: /<command> <URL>
+    description: Make a custom music disc from a link, or control your MP3 player.
+    usage: /<command> [link]
     aliases: [cdisc]
-  customdiscadmin:
-    description: CustomDisc administration (reload, give MP3 player, pack status)
-    usage: /<command> <reload|give|pack>
-    aliases: [cdadmin]
-    permission: customdisc.admin
-permissions:
-  customdisc.admin:
-    description: Administer CustomDisc
-    default: op

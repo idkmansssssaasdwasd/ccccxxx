@@ -1,59 +1,58 @@
-# ---------------------------------------------------------------------------
 # CustomDisc configuration
-# ---------------------------------------------------------------------------
+# Everything works with the defaults. You do NOT need to install yt-dlp or ffmpeg yourself,
+# and you do NOT need browser cookies.
 
-pack:
-  # Run the built-in HTTP server that hosts the generated resource pack.
-  enabled: true
-  bind-address: "0.0.0.0"
-  # TCP port players' clients download the pack from. OPEN/FORWARD THIS PORT.
-  port: 8765
-  # Public IP or domain players use to reach this server's pack port.
-  # Leave empty to auto-detect the public IP (uses api.ipify.org once at startup).
-  host: ""
-  # Optional: full public base URL (ending in "/") if you host/proxy the pack yourself,
-  # e.g. "https://packs.example.com/customdisc/". Files are written to plugins/CustomDisc/pack/<sha1>.zip
-  public-url: ""
-  # Send the pack to players shortly after they join.
-  send-on-join: true
-  # Kick players that decline the pack. Keep false unless you really need it.
-  required: false
-  # How long to wait for players to load a freshly pushed pack before playing anyway.
-  wait-timeout-seconds: 45
-
-audio:
-  max-duration-seconds: 900
-  max-download-mb: 150
-  # Ogg Vorbis quality (0-10). 3 is roughly 100 kbps stereo (about half that for jukebox mono) - small downloads.
-  quality: 3
-  # EBU R128 loudness normalisation (slower conversion, more even volume).
-  normalize: false
-  # Parallel download/convert workers.
-  threads: 2
-  # Optional cookies.txt (Netscape format) for yt-dlp, relative to the plugin folder or absolute.
-  # Needed on some hosts when YouTube shows "Sign in to confirm you're not a bot".
-  cookies-file: ""
-  extra-ytdlp-args: []
-  # false = only well-known music/video sites are accepted. true = any public http(s) host yt-dlp supports.
-  allow-any-host: false
-  # Delete downloaded source files older than this (converted .ogg files are kept).
-  source-retention-days: 1
-  convert-timeout-seconds: 600
+language: en_us
 
 tools:
-  # Leave empty to let the plugin download and manage yt-dlp / ffmpeg in plugins/CustomDisc/tools
-  ytdlp-path: ""
-  ffmpeg-path: ""
-  auto-download: true
-  # Re-download yt-dlp when the managed copy is older than this many days (0 = never).
-  update-ytdlp-days: 3
-  # Download Deno (JavaScript runtime that yt-dlp needs for current YouTube extraction).
-  install-deno: true
+  # "auto" = the plugin downloads yt-dlp / ffmpeg / deno into plugins/customdisc/bin the first
+  #          time it starts, and falls back to a copy on the server PATH if downloading is impossible.
+  # Or set an absolute path / command name to use your own copy, e.g. "/usr/local/bin/yt-dlp".
+  yt-dlp: "auto"
+  ffmpeg: "auto"
+  # deno is a JavaScript runtime that yt-dlp needs for some YouTube formats.
+  # Use "auto", an explicit path, or "off".
+  deno: "auto"
+  # Run the yt-dlp self-updater when the downloaded copy is older than this many days (0 = never).
+  update-interval-days: 3
+  # Optional extra yt-dlp arguments (never required), e.g. ["--proxy", "http://127.0.0.1:8080"]
+  yt-dlp-extra-args: []
+
+limits:
+  # 0 = unlimited. Otherwise links longer than this many seconds are refused.
+  max-duration-seconds: 0
+  download-timeout-seconds: 600
+  # Allow links from sites other than the well-known ones (direct audio links etc.).
+  allow-generic-urls: true
+
+cache:
+  # Relative to the plugin folder. Converted audio is stored here for instant replays.
+  directory: "cache"
 
 jukebox:
-  volume: 4.0
-  # Players within this many blocks are included when the pack is pushed.
-  radius: 80
+  # Distance in blocks at which the disc can be heard.
+  range: 48.0
+  # Loudness multiplier (1.0 = original).
+  volume: 1.0
 
 mp3:
   volume: 1.0
+
+recipe:
+  enabled: true
+  # Material in the centre of the MP3 player recipe. Change to NOTE_BLOCK if you prefer.
+  center-material: JUKEBOX
+
+pack:
+  # The resource pack only holds the disc and MP3 player textures. It never changes, so players
+  # download it once and it is never re-sent when music plays. Audio does not need it.
+  # The plugin hosts it with a small web server on the port below.
+  enabled: true
+  port: 8765
+  bind-address: "0.0.0.0"
+  # "auto" = detect the server's public IP. Or put your domain / IP here.
+  public-host: "auto"
+  # If the pack sits behind a reverse proxy or tunnel, put the full base URL here (no trailing slash).
+  public-url: ""
+  # Offer the pack when a player joins (it is optional; declining only hides the custom textures).
+  send-on-join: true

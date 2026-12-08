@@ -1,171 +1,162 @@
 #!/usr/bin/env python3
-"""Generates the 16x16 pixel-art textures plus item/model JSON for the CustomDisc resource pack.
-Pure standard library (no Pillow). Run from anywhere:  python3 tools/generate_textures.py
-"""
-import json, math, os, struct, zlib
+"""Generates every texture, model and item definition of the CustomDisc resource pack.
 
-ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "resourcepack", "assets", "customdisc"))
+Usage:  python3 tools/generate_textures.py        (needs Pillow: pip install pillow)
+
+Output goes to src/main/resources/pack/assets/customdisc/ . Vanilla discs are never touched:
+the plugin points items at these custom models with the item_model component.
+"""
+import colorsys
+import json
+import math
+import os
+
+from PIL import Image
+
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "main", "resources", "pack", "assets", "customdisc")
 TEX = os.path.join(ROOT, "textures", "item")
 MODELS = os.path.join(ROOT, "models", "item")
 ITEMS = os.path.join(ROOT, "items")
 for d in (TEX, MODELS, ITEMS):
     os.makedirs(d, exist_ok=True)
 
-
-def c(h, a=255):
-    h = h.lstrip("#")
-    return (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16), a)
+DISC_COUNT = 16
 
 
-def new():
-    return [[(0, 0, 0, 0) for _ in range(16)] for _ in range(16)]
+def hsv(h, s, v):
+    r, g, b = colorsys.hsv_to_rgb(h % 1.0, s, v)
+    return (int(r * 255), int(g * 255), int(b * 255), 255)
 
 
-def write_png(path, img):
-    raw = bytearray()
-    for row in img:
-        raw.append(0)
-        for r, g, b, a in row:
-            raw += bytes((r, g, b, a))
-
-    def chunk(tag, data):
-        body = tag + data
-        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body) & 0xFFFFFFFF)
-
-    png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 16, 16, 8, 6, 0, 0, 0))
-    png += chunk(b"IDAT", zlib.compress(bytes(raw), 9)) + chunk(b"IEND", b"")
-    with open(path, "wb") as f:
-        f.write(png)
-
-
-def put(img, pts, col):
-    for x, y in pts:
-        img[y][x] = col
-
-
-# ----------------------------------------------------------------------------- discs
-RIM = c("#0b0b10")
-VINYL_A = c("#17171f")
-VINYL_B = c("#22222c")
-SHINE = c("#5b5b73")
-SHINE2 = c("#3a3a4a")
-WHITE = c("#ffffff")
-
-
-def shade(col, f):
-    return (int(col[0] * f), int(col[1] * f), int(col[2] * f), 255)
-
-
-def glyph_youtube(img):
-    put(img, [(9, 5), (9, 6), (10, 6), (9, 7), (10, 7), (11, 7), (9, 8), (10, 8), (9, 9)], WHITE)
-
-
-def glyph_soundcloud(img):
-    put(img, [(4, 7), (4, 8), (5, 6), (5, 7), (5, 8), (5, 9), (6, 5), (6, 6), (6, 7), (6, 8), (6, 9), (6, 10)], WHITE)
-
-
-def glyph_tiktok(img):
-    put(img, [(11, 5), (11, 6), (11, 7), (11, 8)], c("#fe2c55"))
-    put(img, [(10, 5), (10, 6), (10, 7), (10, 8)], c("#25f4ee"))
-    put(img, [(9, 9), (10, 9), (9, 10)], WHITE)
-    put(img, [(10, 5), (10, 6), (10, 7)], WHITE)
-
-
-def glyph_note(img):
-    put(img, [(10, 5), (10, 6), (10, 7), (10, 8), (11, 5), (11, 6), (9, 9), (10, 9), (9, 10)], WHITE)
-
-
-def draw_disc(label, glyph, split=None):
-    img = new()
-    label_dark = shade(label, 0.65)
+def make_disc(index):
+    """A vinyl-style disc. 16 hues x 4 label patterns => 16 unique discs."""
+    img = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
+    px = img.load()
+    hue = index / DISC_COUNT
+    label_a = hsv(hue, 0.75, 0.95)
+    label_b = hsv(hue + 0.08, 0.55, 0.65)
+    label_c = hsv(hue + 0.5, 0.35, 1.0)
+    pattern = index % 4
+    cx = cy = 7.5
     for y in range(16):
         for x in range(16):
-            dx, dy = x + 0.5 - 8, y + 0.5 - 8
+            dx, dy = x - cx, y - cy
             d = math.hypot(dx, dy)
-            if d > 7.6 or d < 1.0:
+            if d > 7.45:
                 continue
-            if d > 6.9:
-                col = RIM
-            elif d <= 1.9:
-                col = label_dark
-            elif d <= 4.0:
-                col = label
-                if split is not None and dx < 0:
-                    col = split
-            elif d <= 4.7:
-                col = label_dark
+            if d > 6.6:
+                px[x, y] = (14, 14, 18, 255)            # rim
+            elif d > 3.5:
+                groove = int(d * 2) % 2 == 0
+                px[x, y] = (30, 30, 36, 255) if groove else (22, 22, 27, 255)
             else:
-                col = VINYL_A if int(d * 1.6) % 2 == 0 else VINYL_B
-                if dx + dy < -4.5 and d > 5.0:
-                    col = SHINE if (x + y) % 2 == 0 else SHINE2
-                elif dx + dy > 5.6:
-                    col = SHINE2
-            img[y][x] = col
-    glyph(img)
+                # label with four possible patterns
+                if pattern == 0:
+                    c = label_a if d > 1.6 else label_b
+                elif pattern == 1:
+                    c = label_a if y % 2 == 0 else label_b
+                elif pattern == 2:
+                    c = label_a if (x + y) < 15 else label_b
+                else:
+                    c = label_a if d < 2.3 else label_c
+                px[x, y] = c
+            if d < 1.1:
+                px[x, y] = (0, 0, 0, 0)                  # spindle hole
+    # glossy highlight on the upper-left of the vinyl
+    for (x, y) in [(3, 3), (4, 2), (5, 2), (2, 4), (2, 5), (3, 4)]:
+        r, g, b, a = px[x, y]
+        if a:
+            px[x, y] = (min(r + 60, 255), min(g + 60, 255), min(b + 70, 255), 255)
     return img
 
 
-discs = {
-    "disc_youtube": draw_disc(c("#e62117"), glyph_youtube),
-    "disc_soundcloud": draw_disc(c("#ff5500"), glyph_soundcloud),
-    "disc_tiktok": draw_disc(c("#fe2c55"), glyph_tiktok, split=c("#25f4ee")),
-    "disc_generic_0": draw_disc(c("#8e44ad"), glyph_note),
-    "disc_generic_1": draw_disc(c("#1abc9c"), glyph_note),
-    "disc_generic_2": draw_disc(c("#f1c40f"), glyph_note),
-    "disc_generic_3": draw_disc(c("#ff6fb5"), glyph_note),
-}
+def make_mp3():
+    """Classic click-wheel player: dark body, bright screen with equalizer, wheel, buttons."""
+    img = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
+    px = img.load()
+    body = (38, 38, 44, 255)
+    body_edge = (86, 86, 96, 255)
+    body_dark = (22, 22, 26, 255)
 
-# ----------------------------------------------------------------------------- MP3 player
-def draw_mp3():
-    img = new()
-    BODY, HI, LO = c("#2b2d33"), c("#4a4d57"), c("#14151a")
+    # body (x 3..12, y 0..15) with rounded corners
     for y in range(16):
         for x in range(3, 13):
             if (x in (3, 12)) and (y in (0, 15)):
                 continue
-            col = BODY
-            if x == 3 or y == 0:
-                col = HI
-            if x == 12 or y == 15:
-                col = LO
-            img[y][x] = col
-    # screen (x4..11, y1..6)
-    SB, SBG = c("#0b0c10"), c("#13324a")
-    for y in range(1, 7):
+            edge = x in (3, 12) or y in (0, 15)
+            px[x, y] = body_edge if edge else body
+    for y in range(1, 15):                                # subtle shading on the right side
+        px[11, y] = body_dark
+
+    # screen (x 4..11, y 2..7)
+    for y in range(2, 8):
         for x in range(4, 12):
-            edge = x in (4, 11) or y in (1, 6)
-            img[y][x] = SB if edge else SBG
-    # equalizer bars inside x5..10, y2..5
-    heights = [2, 3, 4, 2, 3, 1]
+            frame = x in (4, 11) or y in (2, 7)
+            px[x, y] = (18, 40, 52, 255) if frame else (120, 205, 230, 255)
+    # equalizer bars inside the screen (x 5..10, y 3..6)
+    heights = [1, 3, 2, 4, 2, 3]
+    bar_cols = [(20, 90, 120, 255), (28, 120, 150, 255)]
     for i, h in enumerate(heights):
         x = 5 + i
         for k in range(h):
-            y = 5 - k
-            img[y][x] = c("#d6fff0") if k == h - 1 else c("#3ddc84")
-    # click wheel centre (8, 11)
-    for y in range(7, 15):
+            y = 6 - k
+            if y >= 3:
+                px[x, y] = bar_cols[i % 2]
+
+    # click wheel: ring radius 3.4 centred at (7.5, 11.0)
+    cx, cy = 7.5, 11.0
+    for y in range(8, 15):
         for x in range(4, 12):
-            d = math.hypot(x + 0.5 - 8, y + 0.5 - 11)
+            d = math.hypot(x - cx, y - cy)
             if d <= 3.6:
-                img[y][x] = c("#8d909a") if d > 3.0 else c("#c9ccd4")
-            if d < 1.45:
-                img[y][x] = c("#3a3d46")
-    img[10][7] = c("#6b6f7b")  # centre button highlight
-    put(img, [(7, 8), (8, 8), (7, 13), (8, 13), (5, 10), (5, 11), (10, 10), (10, 11)], c("#555966"))
-    put(img, [(13, 3), (13, 4)], c("#9aa0ab"))  # hold switch
+                px[x, y] = (196, 196, 206, 255) if d > 1.5 else (24, 24, 28, 255)
+    # buttons around the wheel: top, bottom, left, right marks
+    for (x, y) in [(7, 8), (8, 8), (7, 14), (8, 14), (4, 11), (11, 11)]:
+        px[x, y] = (84, 84, 94, 255)
+    # centre select button highlight
+    px[7, 10] = (70, 70, 80, 255)
+    # tiny play/pause marks next to the wheel edge
+    px[5, 9] = (255, 255, 255, 255)
+    px[10, 9] = (255, 255, 255, 255)
     return img
 
 
-mp3 = draw_mp3()
+def write_json(path, data):
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2)
+        f.write("\n")
 
-# ----------------------------------------------------------------------------- output
-names = []
-for name, img in list(discs.items()) + [("mp3_player", mp3)]:
-    names.append(name)
-    write_png(os.path.join(TEX, name + ".png"), img)
-    with open(os.path.join(MODELS, name + ".json"), "w") as f:
-        json.dump({"parent": "minecraft:item/generated", "textures": {"layer0": "customdisc:item/" + name}}, f, indent=2)
-    with open(os.path.join(ITEMS, name + ".json"), "w") as f:
-        json.dump({"model": {"type": "minecraft:model", "model": "customdisc:item/" + name}}, f, indent=2)
 
-print("Generated", len(names), "textures/models/item definitions in", ROOT)
+def write_item(name):
+    write_json(os.path.join(ITEMS, name + ".json"),
+               {"model": {"type": "minecraft:model", "model": "customdisc:item/" + name}})
+    write_json(os.path.join(MODELS, name + ".json"),
+               {"parent": "minecraft:item/generated", "textures": {"layer0": "customdisc:item/" + name}})
+
+
+def main():
+    seen = set()
+    for i in range(DISC_COUNT):
+        name = "disc_%02d" % i
+        img = make_disc(i)
+        raw = img.tobytes()
+        assert raw not in seen, "duplicate disc texture"
+        seen.add(raw)
+        img.save(os.path.join(TEX, name + ".png"))
+        write_item(name)
+    make_mp3().save(os.path.join(TEX, "mp3_player.png"))
+    write_item("mp3_player")
+    write_json(os.path.join(ROOT, "lang", "en_us.json"), {"item.customdisc.mp3_player": "MP3 Player"})
+    pack_root = os.path.join(ROOT, "..", "..")
+    write_json(os.path.join(pack_root, "pack.mcmeta"), {
+        "pack": {
+            "description": "CustomDisc - discs and MP3 player",
+            "min_format": 90,
+            "max_format": 99
+        }
+    })
+    print("Generated %d unique disc textures, the MP3 player and pack metadata." % DISC_COUNT)
+
+
+if __name__ == "__main__":
+    main()
