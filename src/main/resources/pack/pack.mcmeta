@@ -1,7 +1,0 @@
-{
-  "pack": {
-    "description": "CustomDisc - discs and MP3 player",
-    "min_format": 90,
-    "max_format": 99
-  }
-}
