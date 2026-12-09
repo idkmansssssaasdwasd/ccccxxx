@@ -1,0 +1,17 @@
+name: customdisc
+version: 2.0.0
+main: me.customdisc.CustomDiscPlugin
+api-version: '26.3'
+description: Custom music discs and a shared MP3 player from YouTube, SoundCloud and other links.
+authors: [CustomDisc]
+softdepend: [Geyser-Spigot, floodgate]
+commands:
+  customdisc:
+    description: Make a custom music disc from a link.
+    usage: /<command> <link>
+    aliases: [cdisc]
+permissions:
+  customdisc.use:
+    default: true
+  customdisc.admin:
+    default: op

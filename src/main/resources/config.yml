@@ -1,0 +1,38 @@
+tools:
+  yt-dlp: auto          # "auto" downloads it, or give a path
+  ffmpeg: auto
+  deno: auto            # "off" to disable
+  update-interval-days: 1
+  cookies-file: ""      # path to a cookies.txt if YouTube shows a bot check
+  extra-args: []        # e.g. ["--proxy", "http://user:pass@host:port"]
+
+limits:
+  max-duration-seconds: 0
+  download-timeout-seconds: 600
+
+jukebox:
+  range: 48.0
+
+mp3:
+  range: 16.0           # blocks around the holder. 16 = exact volume scale
+  default-volume: 100
+
+recipe:
+  enabled: true
+
+pack:
+  enabled: true
+  port: 8765
+  bind-address: "0.0.0.0"
+  public-host: "auto"
+  public-url: ""
+  send-on-join: true
+  required: false       # true = players who decline the pack are kicked
+  max-tracks: 40
+  wait-seconds: 25
+  pack-format: 75
+  max-format: 1000
+
+bedrock:
+  export: true
+  geyser-packs-dir: ""  # e.g. plugins/Geyser-Spigot/packs  (auto-copy)
